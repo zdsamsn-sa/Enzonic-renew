@@ -1,38 +1,37 @@
-name: 🚀 Enzonic 自动保活 (Keep Online)
+name: Enzonic Renew
 
 on:
   schedule:
-    # 每 3 天 UTC 01:00 (北京时间 09:00) 运行一次
-    - cron: '0 1 */3 * *'
-  workflow_dispatch: {}
-
-permissions:
-  contents: read
-  actions: write
+    - cron: '0 10 * * *'
+  workflow_dispatch:
 
 jobs:
-  keepalive:
-    name: 🛠️ Enzonic Keep Online
+  renew:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
     steps:
-      - name: 📥 检出仓库代码
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: ⚙ 设置 Python 3.12
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: 🛠️ 安装依赖
+      - name: 安装依赖
         run: |
-          set -ex
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d/ 2>/dev/null | sudo xargs -r rm -f
           sudo apt-get update
-          sudo apt-get install -y xvfb libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64
-          pip install requests patchright patchright-turnstile deflare
-          patchright install chromium --with-deps
+          sudo apt-get install -y xvfb x11-utils fonts-noto-cjk
+          pip install -U pip
+          pip install patchright requests deflare patchright-turnstile
+          patchright install chromium
+          patchright install-deps
 
-      - name: 🚀 运行保活脚本 (Xvfb 有头模式)
+      - name: 运行保活脚本 (Xvfb 有头模式)
+        run: |
+          xvfb-run --auto-servernum --server-args="-screen 0 1366x900x24" python3 -u renew.py
         env:
           ENZONIC_STATE_JSON: ${{ secrets.ENZONIC_STATE_JSON }}
           ENZONIC_SERVER_URL: ${{ secrets.ENZONIC_SERVER_URL }}
@@ -42,18 +41,14 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           TZ: Asia/Shanghai
-        run: |
-          set -ex
-          xvfb-run --auto-servernum --server-args="-screen 0 1366x900x24" python3 -u renew.py
 
-      - name: 📸 归档截图
+      - name: 上传截图
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: enzonic-screenshots
-          path: ./screenshots/
-          retention-days: 3
-          if-no-files-found: warn
+          name: screenshots
+          path: screenshots/
+          if-no-files-found: ignore
 
       - name: 清理旧运行（仅保留最近5次）
         if: always()
@@ -78,7 +73,7 @@ jobs:
           echo "$OLD_IDS" | while read -r id; do
             if [ -n "$id" ]; then
               echo "🗑️ 删除旧运行 ID: $id"
-              gh run delete "$id" || echo "⚠️ 删除 $id 失败"
+              gh run delete "$id" || echo "⚠️ 删除 $id 失败（可能已删除）"
             fi
           done
           echo "✅ 清理完成"

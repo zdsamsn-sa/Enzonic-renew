@@ -55,11 +55,30 @@ jobs:
           retention-days: 3
           if-no-files-found: warn
 
-      - name: 🗑️ 清理旧的工作流运行记录
+      - name: 清理旧运行（仅保留最近5次）
         if: always()
-        uses: Mattraks/delete-workflow-runs@v2
-        with:
-          token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          retain_days: 0
-          keep_minimum_runs: 3
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "🧹 清理旧运行，仅保留最近 5 次..."
+          OLD_IDS=$(gh run list \
+            --workflow "${{ github.workflow }}" \
+            --limit 100 \
+            --json databaseId,createdAt \
+            --jq 'sort_by(.createdAt) | reverse | .[].databaseId' \
+            | grep -v "^${{ github.run_id }}$" \
+            | tail -n +5)
+
+          if [ -z "$OLD_IDS" ]; then
+            echo "✅ 历史运行不超过 4 次，无需清理"
+            exit 0
+          fi
+
+          echo "$OLD_IDS" | while read -r id; do
+            if [ -n "$id" ]; then
+              echo "🗑️ 删除旧运行 ID: $id"
+              gh run delete "$id" || echo "⚠️ 删除 $id 失败"
+            fi
+          done
+          echo "✅ 清理完成"
